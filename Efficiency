@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>美股期權高勝率計算機 - By Gemini</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --card-bg: #2d2d2d;
+            --text-main: #e0e0e0;
+            --text-muted: #a0a0a0;
+            --accent: #4caf50;
+            --danger: #f44336;
+            --input-bg: #404040;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+            margin: 0;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+            background-color: var(--card-bg);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        h2 { text-align: center; color: var(--accent); margin-bottom: 20px; }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 0.9em; }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            background-color: var(--input-bg);
+            border: 1px solid #555;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+        input:focus { outline: none; border-color: var(--accent); }
+        
+        .strategy-switch {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .btn-toggle {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid var(--accent);
+            background: transparent;
+            color: var(--accent);
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: center;
+            font-weight: bold;
+        }
+        .btn-toggle.active {
+            background-color: var(--accent);
+            color: white;
+        }
+
+        .result-card {
+            background-color: #383838;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border-left: 5px solid var(--accent);
+        }
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #444;
+            padding-bottom: 5px;
+        }
+        .metric-row:last-child { border-bottom: none; margin-bottom: 0; }
+        .metric-label { color: var(--text-muted); }
+        .metric-value { font-weight: bold; font-size: 1.1em; }
+        .highlight { color: var(--accent); font-size: 1.3em; }
+        .danger { color: var(--danger); }
+        
+        .note {
+            font-size: 0.8em;
+            color: var(--text-muted);
+            margin-top: 15px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>⚡ 美股期權效率計算機</h2>
+
+    <div class="strategy-switch">
+        <div class="btn-toggle active" id="btn-cc" onclick="setStrategy('cc')">Covered Call (持有現貨賣買權)</div>
+        <div class="btn-toggle" id="btn-csp" onclick="setStrategy('csp')">Sell Put (現金擔保賣賣權)</div>
+    </div>
+
+    <div class="input-group">
+        <label>當前股價 (Stock Price)</label>
+        <input type="number" id="stockPrice" placeholder="例如: 13.94" step="0.01">
+    </div>
+
+    <div class="input-group">
+        <label>履約價 (Strike Price)</label>
+        <input type="number" id="strikePrice" placeholder="例如: 15" step="0.5">
+    </div>
+
+    <div class="input-group">
+        <label>權利金單價 (Premium)</label>
+        <input type="number" id="premium" placeholder="例如: 1.75" step="0.01">
+    </div>
+
+    <div class="input-group">
+        <label>合約天數 (DTE)</label>
+        <input type="number" id="days" placeholder="例如: 37">
+    </div>
+
+    <div class="result-card" id="results" style="display:none;">
+        <div class="metric-row">
+            <span class="metric-label">實際投入資金成本</span>
+            <span class="metric-value" id="capitalReq">--</span>
+        </div>
+        <div class="metric-row">
+            <span class="metric-label">先收權利金 (現金流)</span>
+            <span class="metric-value highlight" id="cashFlow">--</span>
+        </div>
+        <div class="metric-row">
+            <span class="metric-label">損益兩平點 (Breakeven)</span>
+            <span class="metric-value" id="breakeven">--</span>
+        </div>
+        <div class="metric-row">
+            <span class="metric-label">下檔保護 (安全氣囊)</span>
+            <span class="metric-value" id="protection">--</span>
+        </div>
+        <br>
+        <div class="metric-row">
+            <span class="metric-label">靜態報酬率 (若股價不動)</span>
+            <span class="metric-value" id="staticReturn">--</span>
+        </div>
+        <div class="metric-row">
+            <span class="metric-label">⚡ 年化報酬率 (AR)</span>
+            <span class="metric-value highlight" id="annualizedReturn">--</span>
+        </div>
+        <div class="metric-row" id="maxProfitRow">
+            <span class="metric-label">最大潛在獲利 (若被行權)</span>
+            <span class="metric-value" id="maxProfit">--</span>
+        </div>
+    </div>
+
+    <p class="note">註：年化報酬率為假設重複操作此策略一整年的複利估算，僅供效率參考。</p>
+</div>
+
+<script>
+    let currentStrategy = 'cc'; // cc or csp
+
+    function setStrategy(strat) {
+        currentStrategy = strat;
+        document.getElementById('btn-cc').classList.toggle('active', strat === 'cc');
+        document.getElementById('btn-csp').classList.toggle('active', strat === 'csp');
+        calculate();
+    }
+
+    // 監聽所有輸入框
+    const inputs = document.querySelectorAll('input');
+    inputs.forEach(input => {
+        input.addEventListener('input', calculate);
+    });
+
+    function calculate() {
+        const stock = parseFloat(document.getElementById('stockPrice').value);
+        const strike = parseFloat(document.getElementById('strikePrice').value);
+        const premium = parseFloat(document.getElementById('premium').value);
+        const days = parseFloat(document.getElementById('days').value);
+
+        if (!stock || !strike || !premium || !days) {
+            document.getElementById('results').style.display = 'none';
+            return;
+        }
+
+        document.getElementById('results').style.display = 'block';
+
+        let capital, breakeven, protection, staticReturnPct, annualizedPct, maxProfitPct;
+        const contracts = 1; // 預設算一口比較直觀
+
+        if (currentStrategy === 'cc') {
+            // Covered Call (Buy-Write) 邏輯
+            // 成本 = (現價 - 權利金) * 100 -> 這是最真實的淨成本
+            capital = (stock - premium) * 100;
+            breakeven = stock - premium;
+            protection = (premium / stock) * 100;
+            
+            // 靜態報酬：只賺權利金 (股價沒漲過 Strike)
+            // 分母用「淨成本」算效率比較準確
+            staticReturnPct = (premium * 100) / capital * 100;
+            
+            // 最大獲利：(履約價 - 淨成本)
+            // 如果 Strike < Stock (ITM Call)，這裡會反映出其實利潤被鎖住了
+            let maxGain = (strike * 100) - capital;
+            maxProfitPct = (maxGain / capital) * 100;
+
+        } else {
+            // Sell Put (CSP) 邏輯
+            // 資金被鎖住 = Strike * 100 (或是 Strike - Premium 視券商而定，這裡用 Cash Secured 全額)
+            capital = strike * 100; 
+            breakeven = strike - premium;
+            protection = ((stock - breakeven) / stock) * 100; // 距離現價還有多少空間
+            
+            // 報酬率：權利金 / 鎖住的資金
+            staticReturnPct = (premium * 100) / capital * 100;
+            maxProfitPct = staticReturnPct; // Put 最大獲利就是權利金
+        }
+
+        // 年化計算
+        annualizedPct = (staticReturnPct / days) * 365;
+
+        // 更新 UI
+        document.getElementById('capitalReq').innerText = `$${capital.toFixed(2)}`;
+        document.getElementById('cashFlow').innerText = `+$${(premium * 100).toFixed(0)}`;
+        document.getElementById('breakeven').innerText = `$${breakeven.toFixed(2)}`;
+        document.getElementById('protection').innerText = `${protection.toFixed(1)}%`;
+        
+        document.getElementById('staticReturn').innerText = `${staticReturnPct.toFixed(1)}%`;
+        document.getElementById('annualizedReturn').innerText = `${annualizedPct.toFixed(1)}%`;
+        
+        if (currentStrategy === 'cc') {
+            document.getElementById('maxProfitRow').style.display = 'flex';
+            document.getElementById('maxProfit').innerText = `${maxProfitPct.toFixed(1)}%`;
+        } else {
+            document.getElementById('maxProfitRow').style.display = 'none';
+        }
+    }
+</script>
+
+</body>
+</html>
